@@ -13,6 +13,7 @@ from .cli_support import confirm
 from .create_config import CreateConfig
 from .exceptions import ReleaseCreateError, ReleaseToolError
 from .github_publisher import GitHubPublisher
+from .release_creator_helpers import format_release_label, release_notes_prompt
 from .release_labels import ReleaseLabels, VersionNameBump, bump_last_segment
 from .tag_guard import conflict_mode, ensure_free_label
 from .version_file import VersionFile
@@ -181,7 +182,7 @@ class ReleaseCreator:
                 "codex",
                 "exec",
                 "--dangerously-bypass-approvals-and-sandbox",
-                self._notes_prompt(label),
+                release_notes_prompt(self.config, label),
             ],
             self.root,
             self.dry_run,
@@ -194,14 +195,6 @@ class ReleaseCreator:
                 f"Codex did not create {en_path}. Author it manually (or run "
                 f"/release:create-release-notes) for {label}, then re-run."
             )
-
-    def _notes_prompt(self, label: str) -> str:
-        return (
-            f"Author ONLY {self.config.en_file} for release {label} following the "
-            f"release-create-release-notes skill. Write it to "
-            f"{self.config.notes_dir}/{label}/{self.config.en_file}. Do NOT translate "
-            f"and do NOT build — those are handled by the release script."
-        )
 
     def _write_previous_version(self, previous: str) -> None:
         """Record the previous (online) version for the publish bat to read."""
@@ -272,8 +265,8 @@ class ReleaseCreator:
             logger.info("No GitHub Release configured; skipping.")
             return
 
-        tag = self._format_label(cfg.tag_format, labels)
-        title = self._format_label(cfg.title_format, labels)
+        tag = format_release_label(cfg.tag_format, labels)
+        title = format_release_label(cfg.title_format, labels)
         prompt = f"Create GitHub Release {tag}? [y/N]"
         if self.dry_run:
             logger.info(f"[DRY RUN] Would prompt: {prompt}")
@@ -282,7 +275,7 @@ class ReleaseCreator:
             return
 
         # Asset paths take the same placeholders, for versioned artifact names.
-        assets = [self.root / self._format_label(asset, labels) for asset in cfg.assets]
+        assets = [self.root / format_release_label(asset, labels) for asset in cfg.assets]
         notes_path = None
         if not internal:
             notes_path = self.root / self.config.notes_dir / labels.notes / self.config.en_file
@@ -298,11 +291,3 @@ class ReleaseCreator:
             dry_run=self.dry_run,
         )
 
-    @staticmethod
-    def _format_label(fmt: str, labels: ReleaseLabels) -> str:
-        """Resolve a tag/title format string against the shipping label.
-
-        version/build/label all resolve to the same shipping string — ReleaseLabels
-        does not retain the version and build parts separately once combined.
-        """
-        return fmt.format(version=labels.shipping, build=labels.shipping, label=labels.shipping)
