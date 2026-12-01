@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from release_tool.cli_support import guarded
 from release_tool.create_config import BatsConfig, CreateConfig, PublishChannel
 from release_tool.exceptions import ReleaseCreateError
 from release_tool.github_publisher import GitHubReleaseConfig
@@ -104,6 +105,38 @@ def prepare_notes(root: Path, label: str = "1.0.0_22") -> None:
 
 class TestCommitStep:
     """A clean index skips only the commit; tag and pushes still run."""
+
+    @pytest.mark.parametrize("missing_answer", [EOFError, TimeoutError])
+    @patch("release_tool.release_creator.run_command")
+    @patch("release_tool.release_creator.capture_command", side_effect=["1.0.0", "21"])
+    @patch("builtins.input", side_effect=["y", "y"])
+    def test_missing_commit_confirmation_defaults_to_no_successfully(
+        self,
+        mock_input: MagicMock,
+        mock_capture: MagicMock,
+        mock_run: MagicMock,
+        missing_answer: type[Exception],
+        tmp_path: Path,
+        caplog,
+    ) -> None:
+        mock_input.side_effect = ["y", "y", missing_answer()]
+        prepare_notes(tmp_path)
+        config = make_config(publish=None, publish_channels=two_publish_channels())
+
+        with caplog.at_level(logging.INFO):
+            exit_code = guarded(
+                logging.getLogger("test"), ReleaseCreator(config, tmp_path).create
+            )
+
+        assert exit_code == 0
+        commands = ran(mock_run)
+        assert uses(commands, "publish_website.bat")
+        assert uses(commands, "publish_play.bat")
+        assert not any(command[0] == "git" for command in commands)
+        assert (
+            "Release was built and uploaded but was not committed, tagged, or pushed"
+            in caplog.text
+        )
 
     @patch("release_tool.release_creator.GitHubPublisher")
     @patch("release_tool.release_creator.run_command")

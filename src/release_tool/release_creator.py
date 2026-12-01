@@ -238,9 +238,18 @@ class ReleaseCreator:
         prompt = f"Commit, tag and push {label}? [y/N]"
         if self.dry_run:
             logger.info(f"[DRY RUN] Would prompt: {prompt}")
-        elif not self._confirm(prompt):
-            logger.info("Commit/tag/push declined by user.")
-            return False
+        else:
+            try:
+                confirmed = self._confirm(prompt)
+            except (EOFError, TimeoutError):
+                logger.info(
+                    "Release was built and uploaded but was not committed, tagged, or pushed "
+                    "because confirmation timed out."
+                )
+                return False
+            if not confirmed:
+                logger.info("Commit/tag/push declined by user.")
+                return False
 
         release_type = INTERNAL_TYPE if internal else RELEASE_TYPE
         message = f"{release_type} ({self.config.scope}): {label}"
