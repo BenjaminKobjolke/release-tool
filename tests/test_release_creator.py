@@ -5,76 +5,29 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from release_creator_test_helpers import (
+    make_config,
+    prepare_notes,
+    ran,
+    uses,
+)
+from release_creator_test_helpers import (
+    mock_ensure_free_label as _mock_ensure_free_label,
+)
+from release_creator_test_helpers import (
+    mock_has_staged_changes as _mock_has_staged_changes,
+)
 
 from release_tool.cli_support import guarded
-from release_tool.create_config import BatsConfig, CreateConfig, PublishChannel
+from release_tool.create_config import PublishChannel
 from release_tool.exceptions import ReleaseCreateError
 from release_tool.github_publisher import GitHubReleaseConfig
 from release_tool.release_creator import ReleaseCreator
 
-
-@pytest.fixture(autouse=True)
-def mock_has_staged_changes():
-    with patch("release_tool.release_creator.has_staged_changes", return_value=True) as mock:
-        yield mock
-
-
-@pytest.fixture(autouse=True)
-def mock_ensure_free_label():
-    with patch(
-        "release_tool.release_creator.ensure_free_label",
-        side_effect=lambda label, *_a, **_kw: label,
-        create=True,
-    ) as mock:
-        yield mock
-
-
-def make_config(
-    *,
-    publish: str | None = "tools/publish.bat",
-    english_only: bool = False,
-    versioning: str = "build",
-    label_format: str = "{version}_{build}",
-    notes_label_format: str = "{version}_{build}",
-    build_self_contained: bool = False,
-    semver_patch_max: int | None = None,
-    publish_channels: list[PublishChannel] | None = None,
-    github_release: GitHubReleaseConfig | None = None,
-) -> CreateConfig:
-    bats = BatsConfig(
-        version_get="tools/version_get.bat",
-        build_get="tools/build_get.bat",
-        build_increment="tools/build_increment.bat",
-        build_decrement="tools/build_decrement.bat",
-        translate="tools/translate.bat",
-        build="tools/build.bat",
-        publish=publish,
-    )
-    return CreateConfig(
-        scope="app",
-        publish_platform="Store",
-        notes_dir="release_notes",
-        en_file="en.json",
-        label_format=label_format,
-        notes_label_format=notes_label_format,
-        versioning=versioning,
-        previous_version_file="tools/previous_version.txt",
-        english_only=english_only,
-        build_self_contained=build_self_contained,
-        publish_channels=publish_channels or [],
-        bats=bats,
-        github_release=github_release,
-        semver_patch_max=semver_patch_max,
-    )
-
-
-def ran(mock_run: MagicMock) -> list[list[str]]:
-    """Return the command lists passed to the mocked run_command."""
-    return [call.args[0] for call in mock_run.call_args_list]
-
-
-def uses(cmds: list[list[str]], needle: str) -> bool:
-    return any(needle in part for cmd in cmds for part in cmd)
+pytestmark = pytest.mark.usefixtures(
+    _mock_ensure_free_label.name,
+    _mock_has_staged_changes.name,
+)
 
 
 def fail_on_build(cmd: list[str], cwd: Path, dry_run: bool = False) -> None:
@@ -94,13 +47,6 @@ def two_publish_channels() -> list[PublishChannel]:
 def label_capture(mock_capture: MagicMock, version: str = "1.0.0", build: str = "21") -> None:
     """Stub version_get/build_get so the computed label is <version>_<build+1>."""
     mock_capture.side_effect = [version, build]
-
-
-def prepare_notes(root: Path, label: str = "1.0.0_22") -> None:
-    """Create release_notes/<label>/en.json so the notes step is satisfied."""
-    notes = root / "release_notes" / label
-    notes.mkdir(parents=True)
-    (notes / "en.json").write_text("{}")
 
 
 class TestCommitStep:
@@ -269,57 +215,3 @@ class TestComputeLabel:
         assert labels.notes == "22"  # notes-folder key
 
 
-class TestSemverLabels:
-    @patch("release_tool.release_creator.capture_command")
-    def test_semver_rolls_patch_to_next_minor(
-        self, mock_capture: MagicMock, tmp_path: Path
-    ) -> None:
-        mock_capture.side_effect = ["1.7.13"]
-        creator = ReleaseCreator(
-            make_config(versioning="semver", semver_patch_max=10), tmp_path, dry_run=True
-        )
-
-        labels = creator._compute_labels()
-
-        assert labels.previous == "1.7.13"
-        assert labels.shipping == "1.8.0"
-        assert labels.notes == "1.8.0"
-
-    @patch("release_tool.release_creator.capture_command")
-    def test_semver_bumps_last_segment(self, mock_capture: MagicMock, tmp_path: Path) -> None:
-        mock_capture.side_effect = ["0.1.6"]  # build_get is never read in semver
-        creator = ReleaseCreator(make_config(versioning="semver"), tmp_path, dry_run=True)
-        labels = creator._compute_labels()
-        assert labels.previous == "0.1.6"
-        assert labels.shipping == "0.1.7"
-
-    @patch("release_tool.release_creator.capture_command")
-    def test_semver_non_numeric_last_segment_raises(
-        self, mock_capture: MagicMock, tmp_path: Path
-    ) -> None:
-        mock_capture.side_effect = ["0.1.x"]
-        creator = ReleaseCreator(make_config(versioning="semver"), tmp_path, dry_run=True)
-        with pytest.raises(ReleaseCreateError, match="non-numeric last segment"):
-            creator._compute_labels()
-
-    @patch("builtins.input", side_effect=["y", "n"])  # publish yes, commit no
-    @patch("release_tool.release_creator.run_command")
-    @patch("release_tool.release_creator.capture_command")
-    def test_semver_writes_previous_version_file(
-        self,
-        mock_capture: MagicMock,
-        mock_run: MagicMock,
-        mock_input: MagicMock,
-        tmp_path: Path,
-    ) -> None:
-        mock_capture.side_effect = ["0.1.6"]
-        prepare_notes(tmp_path, label="0.1.7")
-
-        creator = ReleaseCreator(make_config(versioning="semver"), tmp_path, dry_run=False)
-        creator.create(internal=False)
-
-        prev_file = tmp_path / "tools" / "previous_version.txt"
-        assert prev_file.read_text(encoding="utf-8").strip() == "0.1.6"
-        # publish bat takes no args now — it reads the file itself.
-        publish = next(c for c in ran(mock_run) if uses([c], "publish.bat"))
-        assert publish == ["cmd", "/c", "call", "tools\\publish.bat"]
