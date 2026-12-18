@@ -149,15 +149,15 @@ class TestIosRelease:
         assert cmds[3][0] == exe  # the prepared entry point, never `uv run` or PATH
         assert cmds[5][:3] == ["sh", str(app.resolve() / "tools/build_ios.sh"), "archive"]
         archive = cmds[5][3]
-        assert archive.startswith(str(app.resolve() / "build/ios/archives") + "/")
-        assert archive.endswith("/Runner.xcarchive")
+        assert Path(archive).parent.parent == app.resolve() / "build/ios/archives"
+        assert Path(archive).name == "Runner.xcarchive"
         assert cmds[6][1] == "inspect-artifact" and cmds[6][3] == archive
         assert cmds[6][-4:] == ["--since", "1234", "--profile", "gorabbits"]
         assert cmds[7][1:5] == ["testflight", "upload", "--profile", "gorabbits"]
         assert cmds[7][-1] == "--dry-run" and archive in cmds[7]
         assert all(not dry for _, dry in calls)
         # Paths with spaces stay single argv items; nothing goes through a shell.
-        assert cmds[3][0].startswith(str(updater) + "/")
+        assert Path(cmds[3][0]).is_relative_to(updater)
 
     def test_dry_run_only_lints(self, app: Path, updater: Path) -> None:
         calls = _run(_config(app), _options(updater, dry_run=True, skip_checks=False, profile="p"))
