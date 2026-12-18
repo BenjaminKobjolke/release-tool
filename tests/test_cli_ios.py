@@ -151,15 +151,8 @@ class TestIosRelease:
         archive = cmds[5][3]
         assert archive.startswith(str(app.resolve() / "build/ios/archives") + "/")
         assert archive.endswith("/Runner.xcarchive")
-        assert (
-            cmds[6][1] == "inspect-artifact"
-            and cmds[6][3] == archive
-            and cmds[6][-2:]
-            == [
-                "--since",
-                "1234",
-            ]
-        )
+        assert cmds[6][1] == "inspect-artifact" and cmds[6][3] == archive
+        assert cmds[6][-4:] == ["--since", "1234", "--profile", "gorabbits"]
         assert cmds[7][1:5] == ["testflight", "upload", "--profile", "gorabbits"]
         assert cmds[7][-1] == "--dry-run" and archive in cmds[7]
         assert all(not dry for _, dry in calls)
