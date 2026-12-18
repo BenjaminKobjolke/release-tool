@@ -79,4 +79,4 @@ class TestSemverLabels:
         assert prev_file.read_text(encoding="utf-8").strip() == "0.1.6"
         # publish bat takes no args now — it reads the file itself.
         publish = next(c for c in ran(mock_run) if uses([c], "publish.bat"))
-        assert publish == ["cmd", "/c", "call", "tools\\publish.bat"]
+        assert publish == ["cmd", "/c", "call", str(Path("tools") / "publish.bat")]
