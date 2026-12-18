@@ -44,6 +44,10 @@ def updater(tmp_path: Path) -> Path:
     root = tmp_path / "apple updater"
     root.mkdir()
     (root / "pyproject.toml").write_text("[project]\nname='x'\n", encoding="utf-8")
+    exe = root / ".venv" / "bin" / "apple-updater"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    exe.chmod(0o755)
     return root
 
 
@@ -87,7 +91,7 @@ class TestIosConfig:
             "check_translation_keys.sh",
             "tests_unit_tests.sh",
         ]
-        assert config.archive_path == app.resolve() / "build/ios/archive/Runner.xcarchive"
+        assert config.archive_dir == app.resolve() / "build/ios/archives"
 
     @pytest.mark.parametrize(
         "extra",
@@ -141,16 +145,26 @@ class TestIosRelease:
             "tests_unit_tests.sh",
         ]
         assert cmds[3][-2:] == ["--beta", str(app.resolve() / "store/ios/beta.json")]
-        assert cmds[5] == ["sh", str(app.resolve() / "tools/build_ios.sh"), "archive"]
-        assert cmds[3][:5] == ["uv", "run", "--frozen", "--offline", "--no-sync"]
-        assert cmds[6][7:9] == ["apple-updater", "inspect-artifact"] and cmds[6][-2:] == [
-            "--since",
-            "1234",
-        ]
-        assert cmds[7][9:12] == ["upload", "--profile", "gorabbits"] and cmds[7][-1] == "--dry-run"
+        exe = str(updater / ".venv/bin/apple-updater")
+        assert cmds[3][0] == exe  # the prepared entry point, never `uv run` or PATH
+        assert cmds[5][:3] == ["sh", str(app.resolve() / "tools/build_ios.sh"), "archive"]
+        archive = cmds[5][3]
+        assert archive.startswith(str(app.resolve() / "build/ios/archives") + "/")
+        assert archive.endswith("/Runner.xcarchive")
+        assert (
+            cmds[6][1] == "inspect-artifact"
+            and cmds[6][3] == archive
+            and cmds[6][-2:]
+            == [
+                "--since",
+                "1234",
+            ]
+        )
+        assert cmds[7][1:5] == ["testflight", "upload", "--profile", "gorabbits"]
+        assert cmds[7][-1] == "--dry-run" and archive in cmds[7]
         assert all(not dry for _, dry in calls)
         # Paths with spaces stay single argv items; nothing goes through a shell.
-        assert str(updater) in cmds[3]
+        assert cmds[3][0].startswith(str(updater) + "/")
 
     def test_dry_run_only_lints(self, app: Path, updater: Path) -> None:
         calls = _run(_config(app), _options(updater, dry_run=True, skip_checks=False, profile="p"))
@@ -165,11 +179,35 @@ class TestIosRelease:
         assert cmds[3][2:] == ["iPhone 17 Pro", "iPad Pro 11-inch (M5)"]
         assert len(cmds) == 4
 
-    def test_build_none_inspects_without_freshness_and_skips_unprofiled_dry_run(
+    def test_build_none_inspects_newest_complete_archive_without_freshness(
         self, app: Path, updater: Path
     ) -> None:
-        cmds = [c for c, _ in _run(_config(app), _options(updater, build=IosBuild.NONE))]
+        opts = _options(updater, build=IosBuild.NONE)
+        cmds = [c for c, _ in _run(_config(app), opts)]
+        assert not any("inspect-artifact" in c for c in cmds)  # nothing archived yet
+        runs = app / "build/ios/archives"
+        for name, complete in (("20261201T000000Z-a", True), ("20261202T000000Z-b", False)):
+            (runs / name / "Runner.xcarchive").mkdir(parents=True)
+            if complete:
+                (runs / name / "COMPLETE").touch()
+        cmds = [c for c, _ in _run(_config(app), opts)]
         assert "inspect-artifact" in cmds[-1] and "--since" not in cmds[-1]
+        assert str(runs.resolve() / "20261201T000000Z-a/Runner.xcarchive") in cmds[-1]
+
+    def test_each_run_gets_its_own_archive_directory(self, app: Path, updater: Path) -> None:
+        first = [c for c, _ in _run(_config(app), _options(updater))]
+        second = [c for c, _ in _run(_config(app), _options(updater))]
+        a = next(c[3] for c in first if "archive" in c[2:3])
+        b = next(c[3] for c in second if "archive" in c[2:3])
+        assert a != b
+
+    def test_missing_prepared_updater_is_refused_without_fallback(
+        self, app: Path, updater: Path
+    ) -> None:
+        (updater / ".venv/bin/apple-updater").unlink()
+        with pytest.raises(IosReleaseError, match="missing"):
+            _run(_config(app), _options(updater))
+        assert not (updater / ".venv/bin/apple-updater").exists()
 
     def test_upload_requires_profile_and_no_dry_run(self, app: Path, updater: Path) -> None:
         with pytest.raises(IosReleaseError, match="profile"):
@@ -238,7 +276,7 @@ class TestIosRelease:
                 opts = _options(updater, profile="p", skip_checks=False, build=build, testflight=tf)
                 for cmd, _ in _run(_config(app), opts):
                     joined = " ".join(cmd)
-                    assert cmd[0] in {"sh", "uv"}
+                    assert cmd[0] in {"sh", str(updater / ".venv/bin/apple-updater")}
                     for banned in (
                         "git",
                         ".bat",
@@ -261,7 +299,7 @@ class TestIosRelease:
 
         with pytest.raises(IosReleaseError, match="exit 65"):
             IosRelease(_config(app), _options(updater, profile="p"), runner=failing).run()
-        assert seen[-1][-1] == "archive"
+        assert seen[-1][2] == "archive"
 
 
 class TestIosCli:

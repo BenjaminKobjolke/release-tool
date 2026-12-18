@@ -8,6 +8,7 @@ asks for its own approval in the operator's terminal.
 
 import logging
 import os
+import secrets
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -20,7 +21,6 @@ from .ios_config import IosBuild, IosConfig, TestFlightMode
 logger = logging.getLogger(__name__)
 
 SH = "sh"
-UV = "uv"
 UPDATER = "apple-updater"
 # Commands that must never come out of this workflow (asserted before every run).
 FORBIDDEN_PROGRAMS = frozenset({"git", "cmd"})
@@ -60,6 +60,21 @@ class IosRunOptions:
     testflight: TestFlightMode | None = None
 
 
+def updater_executable(updater_dir: Path) -> Path:
+    """<updater>/.venv/bin/apple-updater, which must already exist inside that checkout."""
+    exe = updater_dir / ".venv" / "bin" / UPDATER
+    try:
+        resolved = exe.resolve(strict=True)
+    except OSError:
+        raise IosReleaseError(
+            f"{exe} is missing: prepare the apple-updater environment first (uv sync --frozen); "
+            "a release never sets it up"
+        ) from None
+    if not os.access(resolved, os.X_OK) or not exe.is_file():
+        raise IosReleaseError(f"{exe} is not an executable file")
+    return exe
+
+
 def _default_runner(cmd: list[str], cwd: Path, dry_run: bool) -> None:
     run_command(cmd, cwd, dry_run=dry_run)
 
@@ -79,6 +94,10 @@ class IosRelease:
         self._options = options
         self._runner = runner
         self._clock = clock
+        self.run_id = (
+            time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(clock())) + "-" + secrets.token_hex(4)
+        )
+        self.archive: Path | None = None
         self.build = options.build or config.build
         self.testflight = options.testflight or config.testflight
         if self.testflight is not TestFlightMode.OFF and self.build is IosBuild.SIMULATOR:
@@ -123,18 +142,47 @@ class IosRelease:
         if self.build is IosBuild.SIMULATOR:
             self._step([SH, str(self._config.build_script), "simulator"], root)
             self._step([SH, str(self._config.smoke_script), *self._config.smoke_devices], root)
-        elif self.build is IosBuild.ARCHIVE:
-            self._step([SH, str(self._config.build_script), "archive"], root)
-        if self.build is not IosBuild.SIMULATOR:
-            self._inspect(since if self.build is IosBuild.ARCHIVE else None)
+            return
+        if self.build is IosBuild.ARCHIVE:
+            # This run's own archive: a fresh directory chosen here, never one given by a caller.
+            self.archive = self._config.archive_dir / self.run_id / "Runner.xcarchive"
+            self._step([SH, str(self._config.build_script), "archive", str(self.archive)], root)
+        else:
+            self.archive = self._latest_complete_archive()
+            if self.archive is None:
+                logger.info(
+                    "build = none: no completed archive under %s; nothing to inspect",
+                    self._config.archive_dir,
+                )
+                return
+            logger.info(
+                "build = none: inspecting the newest completed archive %s (diagnostic)",
+                self.archive,
+            )
+        self._inspect(self.archive, since if self.build is IosBuild.ARCHIVE else None)
         if self.testflight is not TestFlightMode.OFF:
-            self._upload(since)
+            self._upload(self.archive, since)
 
-    def _inspect(self, since: int | None) -> None:
+    def _latest_complete_archive(self) -> Path | None:
+        """Newest finished run (COMPLETE marker) for read-only inspection; uploads never use it."""
+        root = self._config.archive_dir
+        if not root.is_dir():
+            return None
+        runs = sorted(
+            (
+                d
+                for d in root.iterdir()
+                if d.is_dir() and not d.is_symlink() and (d / "COMPLETE").is_file()
+            ),
+            key=lambda d: d.name,
+        )
+        return runs[-1] / "Runner.xcarchive" if runs else None
+
+    def _inspect(self, archive: Path, since: int | None) -> None:
         cmd = [
             "inspect-artifact",
             "--archive",
-            str(self._config.archive_path),
+            str(archive),
             "--expect",
             str(self._config.expectations),
         ]
@@ -142,13 +190,13 @@ class IosRelease:
             cmd += ["--since", str(since)]
         self._updater(cmd)
 
-    def _upload(self, since: int) -> None:
+    def _upload(self, archive: Path, since: int) -> None:
         cmd = ["testflight", "upload"]
         if self._options.profile:
             cmd += ["--profile", self._options.profile]
         cmd += [
             "--archive",
-            str(self._config.archive_path),
+            str(archive),
             "--expect",
             str(self._config.expectations),
             "--since",
@@ -162,18 +210,9 @@ class IosRelease:
         self._updater(cmd)
 
     def _updater(self, args: list[str], always: bool = False) -> None:
-        # Prepared, locked environment only: never resolve, sync or download during a release.
-        cmd = [
-            UV,
-            "run",
-            "--frozen",
-            "--offline",
-            "--no-sync",
-            "--project",
-            str(self._options.updater_dir),
-            UPDATER,
-            *args,
-        ]
+        # The prepared, locked environment's own entry point: `uv run` may create or sync an
+        # environment even with --frozen --offline --no-sync, and PATH is never consulted.
+        cmd = [str(updater_executable(self._options.updater_dir)), *args]
         self._step(cmd, self._config.project_root, always=always)
 
     def _step(self, cmd: list[str], cwd: Path, always: bool = False) -> None:

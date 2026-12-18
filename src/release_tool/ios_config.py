@@ -47,7 +47,7 @@ ALLOWED_KEYS = frozenset(
         "testflight",
         "build_script",
         "smoke_script",
-        "archive_path",
+        "archive_dir",
     }
 )
 DEFAULT_CHECKS = (
@@ -57,7 +57,7 @@ DEFAULT_CHECKS = (
 )
 DEFAULT_BUILD_SCRIPT = "tools/build_ios.sh"
 DEFAULT_SMOKE_SCRIPT = "tools/ios/smoke_simulator.sh"
-DEFAULT_ARCHIVE = "build/ios/archive/Runner.xcarchive"
+DEFAULT_ARCHIVE_DIR = "build/ios/archives"
 
 
 @dataclass(frozen=True)
@@ -74,7 +74,7 @@ class IosConfig:
     testflight: TestFlightMode
     build_script: Path
     smoke_script: Path
-    archive_path: Path
+    archive_dir: Path
 
     @classmethod
     def from_ini_file(cls, path: Path, project_root: Path) -> "IosConfig":
@@ -127,8 +127,8 @@ class IosConfig:
             testflight=_enum(TestFlightMode, section, "testflight", TestFlightMode.DRY_RUN),
             build_script=build_script,
             smoke_script=smoke_script,
-            archive_path=_inside(
-                root, section.get("archive_path", DEFAULT_ARCHIVE), "archive_path"
+            archive_dir=_inside(
+                root, section.get("archive_dir", DEFAULT_ARCHIVE_DIR), "archive_dir"
             ),
         )
 
