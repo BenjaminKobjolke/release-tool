@@ -366,4 +366,8 @@ unknown keys and other sections are refused. `--yes`, `-y` and `--internal` are 
 flow never auto-confirms, never touches Git, never runs publish bats or other platform builds.
 A build refuses inherited `DART_DEFINES`, `FLUTTER_TARGET` or `EXTRA_*` options, and a real
 upload is refused when `CI` or `TICKETS_WATCHER_COMMAND_RUN` is set.
+A real upload also needs `build = archive` in the same run, so an older archive is never sent.
+Configured checks, build and smoke scripts must be `.sh` files. A name that points at publishing
+or another platform (`release_create`, `build_release`, `publish`, `deploy`, `upload`, `android`,
+`windows`, `website`, `ftp`, `push`) is refused. apple-updater runs `--frozen --offline --no-sync`.
 A real upload asks for its own approval in the terminal. `--dry-run` only runs the read-only lint.

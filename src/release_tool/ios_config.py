@@ -114,6 +114,8 @@ class IosConfig:
         build_script = file("build_script", DEFAULT_BUILD_SCRIPT)
         smoke_script = file("smoke_script", DEFAULT_SMOKE_SCRIPT)
         assert beta and expectations and build_script and smoke_script  # required above
+        build_script = _script(build_script, "build_script")
+        smoke_script = _script(smoke_script, "smoke_script")
         return cls(
             project_root=root,
             beta_manifest=beta,
@@ -146,11 +148,39 @@ def _inside(root: Path, raw: str, key: str) -> Path:
     return resolved
 
 
+# Script names that point at publishing or another platform's release; an iOS
+# step must never run them, whatever the INI says.
+FORBIDDEN_SCRIPT_WORDS = (
+    "release_create",
+    "build_release",
+    "publish",
+    "deploy",
+    "upload",
+    "android",
+    "windows",
+    "website",
+    "ftp",
+    "push",
+)
+
+
+def _script(resolved: Path, key: str) -> Path:
+    """Only shell scripts, and none whose name points at publishing or another platform."""
+    name = resolved.name.lower()
+    if resolved.suffix != ".sh":
+        raise ConfigurationError(f"[{IOS_SECTION}] '{key}' must be a .sh script: {resolved.name}")
+    if any(word in name for word in FORBIDDEN_SCRIPT_WORDS):
+        raise ConfigurationError(
+            f"[{IOS_SECTION}] '{key}' may not run {resolved.name} from the iOS flow"
+        )
+    return resolved
+
+
 def _checked(root: Path, name: str) -> Path:
     resolved = _inside(root, name, "checks")
     if not resolved.is_file():
         raise ConfigurationError(f"[{IOS_SECTION}] check script not found: {resolved}")
-    return resolved
+    return _script(resolved, "checks")
 
 
 def _enum(kind: type[E], section: configparser.SectionProxy, key: str, default: E) -> E:

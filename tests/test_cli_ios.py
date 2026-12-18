@@ -142,11 +142,12 @@ class TestIosRelease:
         ]
         assert cmds[3][-2:] == ["--beta", str(app.resolve() / "store/ios/beta.json")]
         assert cmds[5] == ["sh", str(app.resolve() / "tools/build_ios.sh"), "archive"]
-        assert cmds[6][5:7] == ["apple-updater", "inspect-artifact"] and cmds[6][-2:] == [
+        assert cmds[3][:5] == ["uv", "run", "--frozen", "--offline", "--no-sync"]
+        assert cmds[6][7:9] == ["apple-updater", "inspect-artifact"] and cmds[6][-2:] == [
             "--since",
             "1234",
         ]
-        assert cmds[7][7:10] == ["upload", "--profile", "gorabbits"] and cmds[7][-1] == "--dry-run"
+        assert cmds[7][9:12] == ["upload", "--profile", "gorabbits"] and cmds[7][-1] == "--dry-run"
         assert all(not dry for _, dry in calls)
         # Paths with spaces stay single argv items; nothing goes through a shell.
         assert str(updater) in cmds[3]
@@ -196,6 +197,29 @@ class TestIosRelease:
             IosRelease(_config(app), _options(updater, build=IosBuild.ARCHIVE), environ={var: ""})
         IosRelease(_config(app), _options(updater, build=IosBuild.NONE), environ={var: "x"})
 
+    def test_upload_only_after_an_archive_in_the_same_run(self, app: Path, updater: Path) -> None:
+        opts = _options(updater, profile="p", build=IosBuild.NONE, testflight=TestFlightMode.UPLOAD)
+        with pytest.raises(IosReleaseError, match="build = archive"):
+            IosRelease(_config(app), opts, environ={})
+
+    @pytest.mark.parametrize(
+        ("key", "script"),
+        [
+            ("checks", "tools/release_create.sh"),
+            ("build_script", "tools/build_release.sh"),
+            ("smoke_script", "tools/publish_website.sh"),
+            ("checks", "tools/android_check.sh"),
+            ("build_script", "tools/build_release.bat"),
+        ],
+    )
+    def test_publishing_or_other_platform_scripts_refused(
+        self, app: Path, key: str, script: str
+    ) -> None:
+        (app / script).parent.mkdir(parents=True, exist_ok=True)
+        (app / script).write_text("exit 0\n")
+        with pytest.raises(ConfigurationError):
+            _config(app, f"{key} = {script}\n")
+
     def test_real_upload_has_no_dry_run_flag_and_no_auto_approval(
         self, app: Path, updater: Path
     ) -> None:
@@ -208,6 +232,8 @@ class TestIosRelease:
         for build in IosBuild:
             for tf in (TestFlightMode.OFF, TestFlightMode.DRY_RUN, TestFlightMode.UPLOAD):
                 if build is IosBuild.SIMULATOR and tf is not TestFlightMode.OFF:
+                    continue
+                if build is not IosBuild.ARCHIVE and tf is TestFlightMode.UPLOAD:
                     continue
                 opts = _options(updater, profile="p", skip_checks=False, build=build, testflight=tf)
                 for cmd, _ in _run(_config(app), opts):

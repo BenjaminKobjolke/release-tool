@@ -88,6 +88,11 @@ class IosRelease:
                 raise IosReleaseError("--dry-run cannot be combined with testflight = upload")
             if not options.profile:
                 raise IosReleaseError("testflight = upload needs an apple-updater --profile")
+            if self.build is not IosBuild.ARCHIVE:
+                raise IosReleaseError(
+                    "testflight = upload needs build = archive in the same run "
+                    "(no older archive is ever sent)"
+                )
         env = os.environ if environ is None else environ
         inherited = [k for k in INHERITED_BUILD_INPUTS if k in env]
         if inherited and self.build is not IosBuild.NONE:
@@ -157,7 +162,18 @@ class IosRelease:
         self._updater(cmd)
 
     def _updater(self, args: list[str], always: bool = False) -> None:
-        cmd = [UV, "run", "--frozen", "--project", str(self._options.updater_dir), UPDATER, *args]
+        # Prepared, locked environment only: never resolve, sync or download during a release.
+        cmd = [
+            UV,
+            "run",
+            "--frozen",
+            "--offline",
+            "--no-sync",
+            "--project",
+            str(self._options.updater_dir),
+            UPDATER,
+            *args,
+        ]
         self._step(cmd, self._config.project_root, always=always)
 
     def _step(self, cmd: list[str], cwd: Path, always: bool = False) -> None:
