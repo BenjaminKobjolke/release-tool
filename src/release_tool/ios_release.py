@@ -188,6 +188,10 @@ class IosRelease:
         ]
         if since is not None:
             cmd += ["--since", str(since)]
+        if self._options.profile:
+            # Pins the exact signing identity and per-target profiles; without it the
+            # inspection is diagnostic only and can never support delivery.
+            cmd += ["--profile", self._options.profile]
         self._updater(cmd)
 
     def _upload(self, archive: Path, since: int) -> None:
