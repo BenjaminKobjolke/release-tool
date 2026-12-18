@@ -1,0 +1,146 @@
+"""The `ios` release workflow: checks, manifest lint, build, artifact inspection, TestFlight.
+
+Each step is an argv list run without a shell. The workflow never stages, commits,
+tags or pushes Git, never runs a publish bat, never starts another platform's build
+and never auto-confirms: a real TestFlight upload is handed to apple-updater, which
+asks for its own approval in the operator's terminal.
+"""
+
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from .bat_runner import run_command
+from .exceptions import IosReleaseError, ReleaseCreateError
+from .ios_config import IosBuild, IosConfig, TestFlightMode
+
+logger = logging.getLogger(__name__)
+
+SH = "sh"
+UV = "uv"
+UPDATER = "apple-updater"
+# Commands that must never come out of this workflow (asserted before every run).
+FORBIDDEN_PROGRAMS = frozenset({"git", "cmd"})
+FORBIDDEN_ARGS = frozenset(
+    {
+        "--yes",
+        "-y",
+        "--internal",
+        "-allowProvisioningUpdates",
+        "-allowProvisioningDeviceRegistration",
+    }
+)
+
+Runner = Callable[[list[str], Path, bool], None]
+
+
+@dataclass(frozen=True)
+class IosRunOptions:
+    """Per-run choices from the command line; None keeps the INI value."""
+
+    updater_dir: Path
+    profile: str | None
+    dry_run: bool
+    skip_checks: bool
+    build: IosBuild | None = None
+    testflight: TestFlightMode | None = None
+
+
+def _default_runner(cmd: list[str], cwd: Path, dry_run: bool) -> None:
+    run_command(cmd, cwd, dry_run=dry_run)
+
+
+class IosRelease:
+    """Run the configured iOS steps in order and stop at the first failure."""
+
+    def __init__(
+        self,
+        config: IosConfig,
+        options: IosRunOptions,
+        runner: Runner = _default_runner,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self._config = config
+        self._options = options
+        self._runner = runner
+        self._clock = clock
+        self.build = options.build or config.build
+        self.testflight = options.testflight or config.testflight
+        if self.testflight is not TestFlightMode.OFF and self.build is IosBuild.SIMULATOR:
+            raise IosReleaseError("TestFlight needs build = archive or none, not simulator")
+        if self.testflight is TestFlightMode.UPLOAD:
+            if options.dry_run:
+                raise IosReleaseError("--dry-run cannot be combined with testflight = upload")
+            if not options.profile:
+                raise IosReleaseError("testflight = upload needs an apple-updater --profile")
+
+    def run(self) -> None:
+        """Execute every enabled step."""
+        root = self._config.project_root
+        if not self._options.skip_checks:
+            for check in self._config.checks:
+                self._step([SH, str(check)], root)
+        # Lint is local and read-only, so it also runs during a dry run.
+        self._updater(["lint", "--beta", str(self._config.beta_manifest)], always=True)
+        if self._config.store_manifest is not None:
+            self._updater(["lint", "--manifest", str(self._config.store_manifest)], always=True)
+
+        since = int(self._clock())
+        if self.build is IosBuild.SIMULATOR:
+            self._step([SH, str(self._config.build_script), "simulator"], root)
+            self._step([SH, str(self._config.smoke_script), *self._config.smoke_devices], root)
+        elif self.build is IosBuild.ARCHIVE:
+            self._step([SH, str(self._config.build_script), "archive"], root)
+        if self.build is not IosBuild.SIMULATOR:
+            self._inspect(since if self.build is IosBuild.ARCHIVE else None)
+        if self.testflight is not TestFlightMode.OFF:
+            self._upload(since)
+
+    def _inspect(self, since: int | None) -> None:
+        cmd = [
+            "inspect-artifact",
+            "--archive",
+            str(self._config.archive_path),
+            "--expect",
+            str(self._config.expectations),
+        ]
+        if since is not None:
+            cmd += ["--since", str(since)]
+        self._updater(cmd)
+
+    def _upload(self, since: int) -> None:
+        cmd = ["testflight", "upload"]
+        if self._options.profile:
+            cmd += ["--profile", self._options.profile]
+        cmd += [
+            "--archive",
+            str(self._config.archive_path),
+            "--expect",
+            str(self._config.expectations),
+            "--since",
+            str(since if self.build is IosBuild.ARCHIVE else 0),
+        ]
+        if self.testflight is TestFlightMode.DRY_RUN:
+            cmd.append("--dry-run")
+        if self.testflight is TestFlightMode.DRY_RUN and not self._options.profile:
+            logger.info("TestFlight dry run skipped: no apple-updater profile configured")
+            return
+        self._updater(cmd)
+
+    def _updater(self, args: list[str], always: bool = False) -> None:
+        cmd = [UV, "run", "--frozen", "--project", str(self._options.updater_dir), UPDATER, *args]
+        self._step(cmd, self._config.project_root, always=always)
+
+    def _step(self, cmd: list[str], cwd: Path, always: bool = False) -> None:
+        _assert_allowed(cmd)
+        try:
+            self._runner(cmd, cwd, self._options.dry_run and not always)
+        except ReleaseCreateError as e:
+            raise IosReleaseError(str(e)) from e
+
+
+def _assert_allowed(cmd: list[str]) -> None:
+    if Path(cmd[0]).name in FORBIDDEN_PROGRAMS or FORBIDDEN_ARGS.intersection(cmd):
+        raise IosReleaseError(f"Refusing forbidden command: {' '.join(cmd)}")

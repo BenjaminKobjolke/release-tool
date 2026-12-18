@@ -31,3 +31,7 @@ class GitHubReleaseError(ReleaseToolError):
 
 class MacPackageError(ReleaseToolError):
     """Raised when a macOS package cannot be signed, notarized, or verified."""
+
+
+class IosReleaseError(ReleaseToolError):
+    """Raised when a step of the `ios` release workflow fails or is refused."""
