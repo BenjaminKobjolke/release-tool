@@ -7,8 +7,9 @@ asks for its own approval in the operator's terminal.
 """
 
 import logging
+import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,6 +33,17 @@ FORBIDDEN_ARGS = frozenset(
         "-allowProvisioningDeviceRegistration",
     }
 )
+
+# Inherited Flutter build inputs would bypass the controlled archive (the app's own
+# gates refuse its capture defines too).
+INHERITED_BUILD_INPUTS = (
+    "DART_DEFINES",
+    "FLUTTER_TARGET",
+    "EXTRA_FRONT_END_OPTIONS",
+    "EXTRA_GEN_SNAPSHOT_OPTIONS",
+)
+# Unattended contexts: an upload needs a person at an interactive terminal.
+UNATTENDED = ("CI", "TICKETS_WATCHER_COMMAND_RUN")
 
 Runner = Callable[[list[str], Path, bool], None]
 
@@ -61,6 +73,7 @@ class IosRelease:
         options: IosRunOptions,
         runner: Runner = _default_runner,
         clock: Callable[[], float] = time.time,
+        environ: Mapping[str, str] | None = None,
     ) -> None:
         self._config = config
         self._options = options
@@ -75,6 +88,20 @@ class IosRelease:
                 raise IosReleaseError("--dry-run cannot be combined with testflight = upload")
             if not options.profile:
                 raise IosReleaseError("testflight = upload needs an apple-updater --profile")
+        env = os.environ if environ is None else environ
+        inherited = [k for k in INHERITED_BUILD_INPUTS if k in env]
+        if inherited and self.build is not IosBuild.NONE:
+            raise IosReleaseError(
+                "unset inherited build inputs before an iOS build: " + ", ".join(inherited)
+            )
+        if self.testflight is TestFlightMode.UPLOAD:
+            unattended = [k for k in UNATTENDED if env.get(k, "").strip() not in ("", "0", "false")]
+            if unattended:
+                raise IosReleaseError(
+                    "testflight = upload is refused in unattended runs ("
+                    + ", ".join(unattended)
+                    + ")"
+                )
 
     def run(self) -> None:
         """Execute every enabled step."""

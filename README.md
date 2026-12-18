@@ -364,4 +364,6 @@ Runs the app's check scripts, lints the beta/store manifests with `apple-updater
 hands TestFlight to `apple-updater testflight upload`. The INI holds only an `[IOS]` section;
 unknown keys and other sections are refused. `--yes`, `-y` and `--internal` are refused: the
 flow never auto-confirms, never touches Git, never runs publish bats or other platform builds.
+A build refuses inherited `DART_DEFINES`, `FLUTTER_TARGET` or `EXTRA_*` options, and a real
+upload is refused when `CI` or `TICKETS_WATCHER_COMMAND_RUN` is set.
 A real upload asks for its own approval in the terminal. `--dry-run` only runs the read-only lint.

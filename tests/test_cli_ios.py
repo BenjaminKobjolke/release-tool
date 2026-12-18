@@ -56,7 +56,11 @@ def _config(app: Path, extra: str = "") -> IosConfig:
 def _run(config: IosConfig, options: IosRunOptions) -> list[tuple[list[str], bool]]:
     calls: list[tuple[list[str], bool]] = []
     IosRelease(
-        config, options, runner=lambda cmd, cwd, dry: calls.append((cmd, dry)), clock=lambda: 1234.9
+        config,
+        options,
+        runner=lambda cmd, cwd, dry: calls.append((cmd, dry)),
+        clock=lambda: 1234.9,
+        environ={},
     ).run()
     return calls
 
@@ -176,6 +180,21 @@ class TestIosRelease:
             )
         with pytest.raises(IosReleaseError, match="simulator"):
             IosRelease(_config(app), _options(updater, build=IosBuild.SIMULATOR))
+
+    @pytest.mark.parametrize("var", ["CI", "TICKETS_WATCHER_COMMAND_RUN"])
+    def test_upload_refused_when_unattended(self, app: Path, updater: Path, var: str) -> None:
+        opts = _options(updater, profile="p", testflight=TestFlightMode.UPLOAD)
+        with pytest.raises(IosReleaseError, match="unattended"):
+            IosRelease(_config(app), opts, environ={var: "1"})
+        IosRelease(_config(app), opts, environ={var: "0"})
+        dry = _options(updater, profile="p", testflight=TestFlightMode.DRY_RUN)
+        IosRelease(_config(app), dry, environ={var: "1"})
+
+    @pytest.mark.parametrize("var", ["DART_DEFINES", "FLUTTER_TARGET", "EXTRA_FRONT_END_OPTIONS"])
+    def test_inherited_build_inputs_refused(self, app: Path, updater: Path, var: str) -> None:
+        with pytest.raises(IosReleaseError, match=var):
+            IosRelease(_config(app), _options(updater, build=IosBuild.ARCHIVE), environ={var: ""})
+        IosRelease(_config(app), _options(updater, build=IosBuild.NONE), environ={var: "x"})
 
     def test_real_upload_has_no_dry_run_flag_and_no_auto_approval(
         self, app: Path, updater: Path
