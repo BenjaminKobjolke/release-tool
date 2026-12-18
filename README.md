@@ -372,7 +372,9 @@ or another platform (`release_create`, `build_release`, `publish`, `deploy`, `up
 `windows`, `website`, `ftp`, `push`) is refused. apple-updater is run as
 `<updater-dir>/.venv/bin/apple-updater`, never through `uv run`, which can create or sync an
 environment even with `--frozen --offline --no-sync`. A missing entry point stops the run.
-Each `build = archive` run archives into its own fresh `archive_dir/<run id>/Runner.xcarchive`
-(default `build/ios/archives`). The run ID is generated here, and inspection and upload use exactly
-that path. `build = none` only inspects the newest finished run (`COMPLETE`) as a diagnostic.
+Each `build = archive` run archives into its own fresh
+`build/ios/archives/<run id>/Runner.xcarchive`, the only place `build_ios.sh` accepts. The run ID
+is generated here, and inspection and upload use exactly that path. `build = none` only inspects
+the newest finished run (`COMPLETE`) as a diagnostic and never reaches a TestFlight step. The
+updater entry point must resolve inside its checkout.
 A real upload asks for its own approval in the terminal. `--dry-run` only runs the read-only lint.

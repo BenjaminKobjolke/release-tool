@@ -72,6 +72,8 @@ def updater_executable(updater_dir: Path) -> Path:
         ) from None
     if not os.access(resolved, os.X_OK) or not exe.is_file():
         raise IosReleaseError(f"{exe} is not an executable file")
+    if not resolved.is_relative_to(updater_dir.resolve()):
+        raise IosReleaseError(f"{exe} resolves outside the updater checkout")
     return exe
 
 
@@ -160,6 +162,10 @@ class IosRelease:
                 self.archive,
             )
         self._inspect(self.archive, since if self.build is IosBuild.ARCHIVE else None)
+        if self.build is not IosBuild.ARCHIVE:
+            # An earlier run's archive is for diagnostics only, never for a TestFlight step.
+            logger.info("build = none: TestFlight step skipped (needs this run's own archive)")
+            return
         if self.testflight is not TestFlightMode.OFF:
             self._upload(self.archive, since)
 

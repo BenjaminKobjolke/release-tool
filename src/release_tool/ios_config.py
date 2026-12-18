@@ -47,7 +47,6 @@ ALLOWED_KEYS = frozenset(
         "testflight",
         "build_script",
         "smoke_script",
-        "archive_dir",
     }
 )
 DEFAULT_CHECKS = (
@@ -127,9 +126,8 @@ class IosConfig:
             testflight=_enum(TestFlightMode, section, "testflight", TestFlightMode.DRY_RUN),
             build_script=build_script,
             smoke_script=smoke_script,
-            archive_dir=_inside(
-                root, section.get("archive_dir", DEFAULT_ARCHIVE_DIR), "archive_dir"
-            ),
+            # Fixed: build_ios.sh accepts destinations only under this directory.
+            archive_dir=root / DEFAULT_ARCHIVE_DIR,
         )
 
 

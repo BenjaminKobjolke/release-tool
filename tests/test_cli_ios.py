@@ -343,3 +343,32 @@ class TestIosCli:
 
         with patch("release_tool.bat_runner.subprocess.run", side_effect=missing):
             assert main(self._argv(app, updater, "--skip-checks")) == 1
+
+
+class TestReviewFixes:
+    def test_archive_dir_is_not_configurable(self, app: Path) -> None:
+        with pytest.raises(Exception, match="archive_dir"):
+            _config(app, "archive_dir = elsewhere\n")
+
+    def test_build_none_never_reaches_testflight(self, app: Path, updater: Path) -> None:
+        runs = app / "build/ios/archives/20261201T000000Z-a"
+        (runs / "Runner.xcarchive").mkdir(parents=True)
+        (runs / "COMPLETE").touch()
+        opts = _options(updater, profile="p", build=IosBuild.NONE)
+        cmds = [c for c, _ in _run(_config(app), opts)]
+        assert "inspect-artifact" in cmds[-1]
+        assert not any("testflight" in c for c in cmds)
+
+    def test_updater_entry_point_must_stay_inside_the_checkout(
+        self, app: Path, updater: Path, tmp_path: Path
+    ) -> None:
+        outside = tmp_path / "elsewhere"
+        outside.mkdir()
+        exe = outside / "apple-updater"
+        exe.write_text("#!/bin/sh\n", encoding="utf-8")
+        exe.chmod(0o755)
+        link = updater / ".venv/bin/apple-updater"
+        link.unlink()
+        link.symlink_to(exe)
+        with pytest.raises(IosReleaseError, match="outside"):
+            _run(_config(app), _options(updater))
