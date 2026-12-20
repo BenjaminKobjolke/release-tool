@@ -1,4 +1,4 @@
-"""The `ios` release workflow: checks, manifest lint, build, artifact inspection, TestFlight.
+"""The `ios` release workflow: checks, manifest lint, build, artifact inspection and delivery.
 
 Each step is an argv list run without a shell. The workflow never stages, commits,
 tags or pushes Git, never runs a publish bat, never starts another platform's build
@@ -58,6 +58,7 @@ class IosRunOptions:
     skip_checks: bool
     build: IosBuild | None = None
     testflight: TestFlightMode | None = None
+    appstore: TestFlightMode | None = None
 
 
 def updater_executable(updater_dir: Path) -> Path:
@@ -101,17 +102,20 @@ class IosRelease:
         )
         self.archive: Path | None = None
         self.build = options.build or config.build
-        self.testflight = options.testflight or config.testflight
-        if self.testflight is not TestFlightMode.OFF and self.build is IosBuild.SIMULATOR:
-            raise IosReleaseError("TestFlight needs build = archive or none, not simulator")
-        if self.testflight is TestFlightMode.UPLOAD:
+        if options.appstore is not None and options.testflight is not None:
+            raise IosReleaseError("choose either TestFlight or App Store")
+        self.destination = "store" if options.appstore is not None else "testflight"
+        self.delivery = options.appstore or options.testflight or config.testflight
+        if self.delivery is not TestFlightMode.OFF and self.build is IosBuild.SIMULATOR:
+            raise IosReleaseError("Delivery needs build = archive or none, not simulator")
+        if self.delivery is TestFlightMode.UPLOAD:
             if options.dry_run:
-                raise IosReleaseError("--dry-run cannot be combined with testflight = upload")
+                raise IosReleaseError("--dry-run cannot be combined with delivery = upload")
             if not options.profile:
-                raise IosReleaseError("testflight = upload needs an apple-updater --profile")
+                raise IosReleaseError("delivery = upload needs an apple-updater --profile")
             if self.build is not IosBuild.ARCHIVE:
                 raise IosReleaseError(
-                    "testflight = upload needs build = archive in the same run "
+                    "delivery = upload needs build = archive in the same run "
                     "(no older archive is ever sent)"
                 )
         env = os.environ if environ is None else environ
@@ -120,11 +124,11 @@ class IosRelease:
             raise IosReleaseError(
                 "unset inherited build inputs before an iOS build: " + ", ".join(inherited)
             )
-        if self.testflight is TestFlightMode.UPLOAD:
+        if self.delivery is TestFlightMode.UPLOAD:
             unattended = [k for k in UNATTENDED if env.get(k, "").strip() not in ("", "0", "false")]
             if unattended:
                 raise IosReleaseError(
-                    "testflight = upload is refused in unattended runs ("
+                    "delivery = upload is refused in unattended runs ("
                     + ", ".join(unattended)
                     + ")"
                 )
@@ -164,9 +168,9 @@ class IosRelease:
         self._inspect(self.archive, since if self.build is IosBuild.ARCHIVE else None)
         if self.build is not IosBuild.ARCHIVE:
             # An earlier run's archive is for diagnostics only, never for a TestFlight step.
-            logger.info("build = none: TestFlight step skipped (needs this run's own archive)")
+            logger.info("build = none: Delivery step skipped (needs this run's own archive)")
             return
-        if self.testflight is not TestFlightMode.OFF:
+        if self.delivery is not TestFlightMode.OFF:
             self._upload(self.archive, since)
 
     def _latest_complete_archive(self) -> Path | None:
@@ -201,7 +205,7 @@ class IosRelease:
         self._updater(cmd)
 
     def _upload(self, archive: Path, since: int) -> None:
-        cmd = ["testflight", "upload"]
+        cmd = [self.destination, "upload"]
         if self._options.profile:
             cmd += ["--profile", self._options.profile]
         cmd += [
@@ -212,10 +216,10 @@ class IosRelease:
             "--since",
             str(since if self.build is IosBuild.ARCHIVE else 0),
         ]
-        if self.testflight is TestFlightMode.DRY_RUN:
+        if self.delivery is TestFlightMode.DRY_RUN:
             cmd.append("--dry-run")
-        if self.testflight is TestFlightMode.DRY_RUN and not self._options.profile:
-            logger.info("TestFlight dry run skipped: no apple-updater profile configured")
+        if self.delivery is TestFlightMode.DRY_RUN and not self._options.profile:
+            logger.info("Delivery dry run skipped: no apple-updater profile configured")
             return
         self._updater(cmd)
 

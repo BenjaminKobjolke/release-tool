@@ -159,6 +159,15 @@ class TestIosRelease:
         # Paths with spaces stay single argv items; nothing goes through a shell.
         assert Path(cmds[3][0]).is_relative_to(updater)
 
+    @pytest.mark.parametrize("mode", [TestFlightMode.DRY_RUN, TestFlightMode.UPLOAD])
+    def test_appstore_delivery_uses_fresh_archive(self, app: Path, updater: Path, mode: TestFlightMode) -> None:
+        calls = _run(_config(app), _options(updater, profile="p", appstore=mode))
+        cmds = [c for c, _ in calls]
+        assert cmds[-1][1:5] == ["store", "upload", "--profile", "p"]
+        assert cmds[-3][3] in cmds[-1]
+        assert ("--dry-run" in cmds[-1]) == (mode is TestFlightMode.DRY_RUN)
+        assert not any(c[1:3] == ["testflight", "upload"] for c in cmds)
+
     def test_dry_run_only_lints(self, app: Path, updater: Path) -> None:
         calls = _run(_config(app), _options(updater, dry_run=True, skip_checks=False, profile="p"))
         executed = [c for c, dry in calls if not dry]

@@ -356,12 +356,12 @@ MIT
 ## iOS release flow (`ios`, macOS)
 
 ```bash
-release-tool ios <app>/tools/release_create_ios.ini --project-root <app> --updater-dir <apple-appstore-app-updater> [--profile NAME] [--dry-run] [--build none|simulator|archive] [--testflight off|dry-run|upload] [--skip-checks]
+release-tool ios <app>/tools/release_create_ios.ini --project-root <app> --updater-dir <apple-appstore-app-updater> [--profile NAME] [--dry-run] [--build none|simulator|archive] [--testflight off|dry-run|upload | --appstore dry-run|upload] [--skip-checks]
 ```
 
 Runs the app's check scripts, lints the beta/store manifests with `apple-updater`, builds
 (`build_ios.sh simulator` + launch smoke, or `build_ios.sh archive`), inspects the archive and
-hands TestFlight to `apple-updater testflight upload`. The INI holds only an `[IOS]` section;
+hands delivery to `apple-updater testflight upload` or `apple-updater store upload`. The INI holds only an `[IOS]` section;
 unknown keys and other sections are refused. `--yes`, `-y` and `--internal` are refused: the
 flow never auto-confirms, never touches Git, never runs publish bats or other platform builds.
 A build refuses inherited `DART_DEFINES`, `FLUTTER_TARGET` or `EXTRA_*` options, and a real

@@ -25,7 +25,7 @@ def parse_ios_args(args: list[str]) -> argparse.Namespace:
             )
     parser = argparse.ArgumentParser(
         prog="release-tool ios",
-        description="Check, build, inspect and (optionally) deliver an iOS build to TestFlight",
+        description="Check, build, inspect and (optionally) deliver an iOS build to TestFlight or App Store Connect",
     )
     parser.add_argument("config", type=Path, help="Path to the app's [IOS] INI")
     parser.add_argument("--project-root", type=Path, default=Path.cwd(), help="App root")
@@ -36,10 +36,14 @@ def parse_ios_args(args: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--build", choices=[b.value for b in IosBuild], help="Override the INI build step"
     )
-    parser.add_argument(
+    delivery = parser.add_mutually_exclusive_group()
+    delivery.add_argument(
         "--testflight",
         choices=[m.value for m in TestFlightMode],
         help="Override the INI TestFlight step",
+    )
+    delivery.add_argument(
+        "--appstore", choices=["dry-run", "upload"], help="Deliver an App Store eligible build"
     )
     parser.add_argument("--skip-checks", action="store_true", help="Skip analyze/test scripts")
     parser.add_argument("--dry-run", action="store_true", help="Log commands; only lint runs")
@@ -66,6 +70,7 @@ def run_ios(args: list[str]) -> int:
             skip_checks=parsed.skip_checks,
             build=IosBuild(parsed.build) if parsed.build else None,
             testflight=TestFlightMode(parsed.testflight) if parsed.testflight else None,
+            appstore=TestFlightMode(parsed.appstore) if parsed.appstore else None,
         )
         # The updater runs in its own project environment, not release-tool's.
         os.environ.pop("VIRTUAL_ENV", None)
