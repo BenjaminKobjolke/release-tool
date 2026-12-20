@@ -359,6 +359,12 @@ MIT
 release-tool ios <app>/tools/release_create_ios.ini --project-root <app> --updater-dir <apple-appstore-app-updater> [--profile NAME] [--dry-run] [--build none|simulator|archive] [--testflight off|dry-run|upload | --appstore dry-run|upload] [--skip-checks]
 ```
 
+For an App Store archive with a profile and store manifest, the workflow runs
+`apple-updater store submission` before building. It requires an editable matching iOS draft.
+`--appstore dry-run` previews changes. With `--appstore upload`, the updater asks for approval
+for each change configured under `submission` in the private profile. Missing fields without
+configuration generate warnings. The Admin still publishes App Privacy separately.
+
 Runs the app's check scripts, lints the beta/store manifests with `apple-updater`, builds
 (`build_ios.sh simulator` + launch smoke, or `build_ios.sh archive`), inspects the archive and
 hands delivery to `apple-updater testflight upload` or `apple-updater store upload`. The INI holds only an `[IOS]` section;

@@ -160,9 +160,19 @@ class TestIosRelease:
         assert Path(cmds[3][0]).is_relative_to(updater)
 
     @pytest.mark.parametrize("mode", [TestFlightMode.DRY_RUN, TestFlightMode.UPLOAD])
-    def test_appstore_delivery_uses_fresh_archive(self, app: Path, updater: Path, mode: TestFlightMode) -> None:
+    def test_appstore_delivery_uses_fresh_archive(
+        self, app: Path, updater: Path, mode: TestFlightMode
+    ) -> None:
         calls = _run(_config(app), _options(updater, profile="p", appstore=mode))
         cmds = [c for c, _ in calls]
+        [metadata] = [cmd for cmd in cmds if cmd[1:3] == ["store", "submission"]]
+        assert ("--apply" in metadata) == (mode is TestFlightMode.UPLOAD)
+        assert metadata[3:7] == [
+            "--profile",
+            "p",
+            "--manifest",
+            str(app / "store/ios/manifest.json"),
+        ]
         assert cmds[-1][1:5] == ["store", "upload", "--profile", "p"]
         assert cmds[-3][3] in cmds[-1]
         assert ("--dry-run" in cmds[-1]) == (mode is TestFlightMode.DRY_RUN)

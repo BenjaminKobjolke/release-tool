@@ -144,6 +144,25 @@ class IosRelease:
         if self._config.store_manifest is not None:
             self._updater(["lint", "--manifest", str(self._config.store_manifest)], always=True)
 
+        if (
+            self.destination == "store"
+            and self._options.profile
+            and self._config.store_manifest
+            and self.build is IosBuild.ARCHIVE
+            and self.delivery is not TestFlightMode.OFF
+        ):
+            metadata = [
+                "store",
+                "submission",
+                "--profile",
+                self._options.profile,
+                "--manifest",
+                str(self._config.store_manifest),
+            ]
+            if self.delivery is TestFlightMode.UPLOAD and not self._options.dry_run:
+                metadata.append("--apply")
+            self._updater(metadata)
+
         since = int(self._clock())
         if self.build is IosBuild.SIMULATOR:
             self._step([SH, str(self._config.build_script), "simulator"], root)
