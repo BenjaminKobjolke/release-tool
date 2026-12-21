@@ -391,3 +391,18 @@ class TestReviewFixes:
         link.symlink_to(exe)
         with pytest.raises(IosReleaseError, match="outside"):
             _run(_config(app), _options(updater))
+
+
+def test_privacy_order_and_isolation(app: Path, updater: Path) -> None:
+    (app / "store/ios/privacy.json").write_text("[]")
+    for mode in (TestFlightMode.UPLOAD, TestFlightMode.DRY_RUN):
+        calls = _run(_config(app), _options(updater, profile="p", appstore=mode))
+        cmds = [cmd for cmd, _ in calls]
+        steps = [cmd for cmd in cmds if cmd[1:3] == ["store", "privacy"]]
+        assert steps[0][-1] == "--lint" and "--archive" not in steps[0]
+        inspect = next(cmd for cmd in cmds if cmd[1] == "inspect-artifact")
+        assert cmds[cmds.index(inspect) + 1] == steps[1]
+        assert inspect[3] in steps[1] and steps[1][-1] == "--lint"
+        assert ("--offer" in cmds[-1]) == (mode is TestFlightMode.UPLOAD)
+    calls = _run(_config(app), _options(updater, profile="p", testflight=TestFlightMode.UPLOAD))
+    assert all(cmd[1:3] != ["store", "privacy"] for cmd, _ in calls)

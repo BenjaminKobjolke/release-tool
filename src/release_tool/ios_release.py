@@ -163,6 +163,15 @@ class IosRelease:
                 metadata.append("--apply")
             self._updater(metadata)
 
+        privacy = []
+        manifest = self._config.store_manifest
+        if self.destination == "store" and self.build is IosBuild.ARCHIVE and manifest:
+            if manifest.with_name("privacy.json").is_file():
+                privacy = ["store", "privacy", "--manifest", str(manifest)]
+                self._updater([*privacy, "--lint"], always=True)
+            else:
+                logger.warning("App Privacy answers missing. Verify publication before App Review.")
+
         since = int(self._clock())
         if self.build is IosBuild.SIMULATOR:
             self._step([SH, str(self._config.build_script), "simulator"], root)
@@ -189,8 +198,17 @@ class IosRelease:
             # An earlier run's archive is for diagnostics only, never for a TestFlight step.
             logger.info("build = none: Delivery step skipped (needs this run's own archive)")
             return
+        if privacy:
+            privacy.extend(["--archive", str(self.archive)])
+            self._updater([*privacy, "--lint"])
         if self.delivery is not TestFlightMode.OFF:
             self._upload(self.archive, since)
+        if privacy and self.delivery is TestFlightMode.UPLOAD and self._options.profile:
+            logger.info("Before App Review run store privacy --status")
+            try:
+                self._updater([*privacy, "--profile", self._options.profile, "--offer"])
+            except IosReleaseError as exc:
+                logger.warning("Binary delivered. Check privacy separately before review (%s)", exc)
 
     def _latest_complete_archive(self) -> Path | None:
         """Newest finished run (COMPLETE marker) for read-only inspection; uploads never use it."""

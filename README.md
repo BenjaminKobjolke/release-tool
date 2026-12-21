@@ -363,7 +363,13 @@ For an App Store archive with a profile and store manifest, the workflow runs
 `apple-updater store submission` before building. It requires an editable matching iOS draft.
 `--appstore dry-run` previews changes. With `--appstore upload`, the updater asks for approval
 for each change configured under `submission` in the private profile. Missing fields without
-configuration generate warnings. The Admin still publishes App Privacy separately.
+configuration generate warnings. When a sibling `privacy.json` exists, App Store archives
+also lint the questionnaire before building and compare it with the inspected archive.
+Missing answers or pending owner review leave publication outstanding. Malformed files
+fail lint. After a successful real upload, the updater offers a separate approved draft
+sync for confirmed answers. A failed sync leaves the binary delivered. Use the updater's
+`store privacy --status` before App Review. An Admin publishes in App Store Connect.
+TestFlight skips these checks and dry runs never synchronize privacy.
 
 Runs the app's check scripts, lints the beta/store manifests with `apple-updater`, builds
 (`build_ios.sh simulator` + launch smoke, or `build_ios.sh archive`), inspects the archive and
