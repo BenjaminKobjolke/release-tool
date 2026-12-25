@@ -341,6 +341,187 @@ modification time that is reliable across servers, so a file edited without
 changing its length is not re-uploaded. Set `skip_unchanged = false` when that
 matters. Nothing on the remote is ever deleted.
 
+## How projects use it
+
+release-tool uploads over FTP itself. Builds, store uploads and GitHub Releases run
+through the project's own scripts or other CLIs, which release-tool starts in order.
+These setups are in use today, with names replaced:
+
+| Project type | Commands | Ships to |
+|---|---|---|
+| [Windows desktop app](#windows-desktop-app) | `create`, `<file> <config>`, `sign` | Website (FTP), GitHub |
+| [Command-line tool](#command-line-tool) | `create` | GitHub |
+| [Browser or mail extension](#browser-or-mail-extension) | `create` | GitHub |
+| [Flutter app](#flutter-app-on-a-website-and-google-play) | `create`, `<file> <config>` | Website (FTP), Google Play |
+| [Android APK download](#android-apk-download) | `android` | Fixed download URL (FTP) |
+| [Windows build of a Flutter app](#windows-build-of-a-flutter-app) | `bump-build`, `<file> <config>` | Website (FTP) |
+| [macOS app](#macos-app) | `mac-sign`, `github-release` | GitHub |
+| [iOS app](#ios-app) | `ios` | TestFlight, App Store |
+
+Projects that use `create` keep a small launcher next to their config, so a release is
+one command: `tools\release_create.bat`. It changes into the release-tool checkout and
+passes `--project-root`; copy it from
+[`examples/release_create.bat`](examples/release_create.bat). Some launchers also pass
+`--yes`, which publishes, commits, tags and pushes without asking.
+
+### Windows desktop app
+
+Builds an installer, uploads it to the website, tags the release and attaches the same
+installer to a GitHub Release.
+
+```ini
+[Release]
+scope = app
+versioning = semver
+publish_platform = Website
+
+[Bats]
+build_increment = tools/version_increment.bat
+build_decrement = tools/version_decrement.bat
+publish = tools/publish_release.bat
+
+[GitHubRelease]
+enabled = true
+assets = release/MyAppSetup.exe
+repo = OWNER/NAME
+```
+
+`publish_release.bat` reads the previous version from `tools/previous_version.txt`
+(written by `create`) and calls release-tool again for the upload:
+
+```bash
+release-tool release\MyAppSetup.exe tools\publish_settings.ini --previous-version 1.4.2
+```
+
+The installer is signed during that upload with `[PreSigning]`, or earlier by the build
+script with `release-tool sign <file> <profile>`.
+
+### Command-line tool
+
+Ships only on GitHub. Without a `publish` line, `create` skips the publish prompt and
+goes straight to commit, tag and GitHub Release.
+
+```ini
+[Release]
+scope = cli
+versioning = semver
+english_only = true
+
+[Bats]
+build_increment = tools/version_increment.bat
+build_decrement = tools/version_decrement.bat
+
+[GitHubRelease]
+enabled = true
+assets = dist/mytool.exe
+repo = OWNER/NAME
+```
+
+### Browser or mail extension
+
+Same as the command-line tool, but the build writes the version into the file name.
+`{label}` in `assets` resolves to the release label:
+
+```ini
+[GitHubRelease]
+enabled = true
+assets = web-ext-artifacts/my-extension-{label}.xpi
+repo = OWNER/NAME
+```
+
+### Flutter app on a website and Google Play
+
+One build, two publish channels. Each channel has its own prompt and can be declined.
+
+```ini
+[Release]
+scope = app
+publish_platform = Website, Google Play
+notes_dir = assets/release-notes
+notes_label_format = {build}
+build_self_contained = true
+
+[Bats]
+build = tools/build_release.bat
+publish = tools/publish_website.bat, tools/publish_play.bat
+```
+
+- `publish_website.bat` calls `release-tool <file> <config>` for the FTP upload.
+- `publish_play.bat` calls a separate uploader that sends the App Bundle through the
+  Google Play Developer API. release-tool has no Play Store code: the bat chooses the
+  track (for example `internal` or `production`), and a non-zero exit code stops the
+  release.
+- `notes_label_format = {build}` names the notes folder after the build number, because
+  the Play uploader looks notes up that way. See
+  [`docs/NOTES_LABEL_FORMAT.md`](docs/NOTES_LABEL_FORMAT.md).
+
+### Android APK download
+
+For apps distributed outside a store. `release-tool android` bumps, builds and uploads
+in one step, always to the same URL. A standard Flutter project needs no `[Build]`
+section:
+
+```ini
+[FTP]
+profile = my-server
+remote_filename = myapp.apk
+
+[OldFileHandling]
+policy = delete
+```
+
+A Gradle project adds its build command, APK path and version file:
+
+```ini
+[Build]
+command = cmd /c call tools\build_android.bat
+apk = build/outputs/apk/release/myapp-release.apk
+version_file = build.gradle
+version_file_format = gradle_groovy
+```
+
+See [`docs/ANDROID_COMMAND.md`](docs/ANDROID_COMMAND.md).
+
+### Windows build of a Flutter app
+
+A project script without `create`: bump the build number, build the installer, upload it.
+
+```bash
+release-tool bump-build pubspec.yaml
+# The project's own build runs here. If it fails, undo the bump and stop:
+#   release-tool bump-build pubspec.yaml --decrement
+release-tool release\MyAppSetup.exe tools\windows_release.ini
+```
+
+### macOS app
+
+Sign the app first, then build the disk image from it and sign that too. The last step
+attaches the image to the release of an existing tag.
+
+```bash
+release-tool mac-sign target/MyApp.app
+# The project's own script builds target/MyApp.dmg here
+release-tool mac-sign target/MyApp.dmg
+release-tool github-release 1.4.3 target/MyApp.dmg --repo OWNER/NAME
+```
+
+See [`docs/MAC_SIGN_COMMAND.md`](docs/MAC_SIGN_COMMAND.md).
+
+### iOS app
+
+```ini
+[IOS]
+beta_manifest = store/ios/beta.json
+store_manifest = store/ios/manifest.json
+expectations = store/ios/artifact_expectations.json
+build = archive
+testflight = dry-run
+```
+
+The default stays at `dry-run`; a real upload is requested per run with
+`--testflight upload` or `--appstore upload`. The upload itself is done by
+`apple-updater`. See [iOS release flow](#ios-release-flow-ios-macos).
+
 ## Development
 
 Run tests:
