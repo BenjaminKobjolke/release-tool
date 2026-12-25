@@ -6,12 +6,23 @@ circular import back through the dispatcher.
 
 import logging
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from .exceptions import ConfigurationError, FTPError, ReleaseToolError
 
 WATCHER_ENV_VAR = "TICKETS_WATCHER_COMMAND_RUN"
 WATCHER_INPUT_MARKER = "::tw-input-line::"
+
+# Flags that mean "approve for me" in other commands. Commands that need a person's
+# approval refuse them by name, so a copied launcher line fails loudly.
+INHERITED_APPROVALS = ("--yes", "-y", "--internal")
+# Unattended contexts: such an upload needs a person at an interactive terminal.
+UNATTENDED_ENV_VARS = ("CI", WATCHER_ENV_VAR)
+
+
+def unattended_variables(environ: Mapping[str, str]) -> list[str]:
+    """Name the variables that say nobody is at the terminal."""
+    return [k for k in UNATTENDED_ENV_VARS if environ.get(k, "").strip() not in ("", "0", "false")]
 
 
 def confirm(prompt: str) -> bool:

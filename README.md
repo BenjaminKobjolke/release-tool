@@ -292,6 +292,26 @@ Seven projects have been migrated off their bundled `rclone.exe` bat chains —
 see [`docs/ANDROID_MIGRATION.md`](docs/ANDROID_MIGRATION.md) for their configs
 and the behavior changes involved.
 
+## Publish an npm package (`npm` subcommand)
+
+Packs the package, inspects the packed file, asks, uploads exactly that file and proves
+that it arrived. By default it only stages: nobody can install the version until
+a maintainer approves it with 2FA. See [`docs/NPM_COMMAND.md`](docs/NPM_COMMAND.md) for
+full usage and for testing without a live publish.
+
+```bash
+# Check everything, upload nothing
+release-tool npm tools/npm_release.ini --project-root . --dry-run
+
+# Full run against a registry on this computer
+release-tool npm tools/npm_release.ini --project-root . --rehearse http://127.0.0.1:4873/
+
+# Release (always asks, there is no --yes)
+release-tool npm tools/npm_release.ini --project-root .
+```
+
+It needs the npm CLI (`npm login` once). Configuration is `examples/npm_release.ini`.
+
 ## Sign and package macOS artifacts (`mac-sign` and `mac-package`)
 
 Use `mac-package` for a raw command-line binary that needs a signed installer

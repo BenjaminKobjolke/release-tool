@@ -35,3 +35,7 @@ class MacPackageError(ReleaseToolError):
 
 class IosReleaseError(ReleaseToolError):
     """Raised when a step of the `ios` release workflow fails or is refused."""
+
+
+class NpmReleaseError(ReleaseToolError):
+    """Raised when a step of the `npm` publish workflow fails or is refused."""

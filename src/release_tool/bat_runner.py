@@ -25,7 +25,7 @@ def bat_command(bat_path: str) -> list[str]:
     return ["cmd", "/c", "call", os.path.normpath(bat_path)]
 
 
-def _resolve(cmd: list[str]) -> list[str]:
+def resolve_command(cmd: list[str]) -> list[str]:
     """Resolve cmd[0] to a full path via PATH/PATHEXT.
 
     Windows CreateProcess doesn't apply PATHEXT, so bare ``codex`` (really
@@ -53,7 +53,7 @@ def run_command(
     logger.info(f"Running: {printable}")
     try:
         result = subprocess.run(
-            _resolve(cmd), cwd=cwd, stdin=subprocess.DEVNULL if close_stdin else None
+            resolve_command(cmd), cwd=cwd, stdin=subprocess.DEVNULL if close_stdin else None
         )
     except OSError as e:
         raise ReleaseCreateError(f"Failed to start command '{printable}': {e}") from e
@@ -68,7 +68,7 @@ def capture_command(cmd: list[str], cwd: Path) -> str:
     """
     printable = " ".join(cmd)
     try:
-        result = subprocess.run(_resolve(cmd), cwd=cwd, capture_output=True, text=True)
+        result = subprocess.run(resolve_command(cmd), cwd=cwd, capture_output=True, text=True)
     except OSError as e:
         raise ReleaseCreateError(f"Failed to start command '{printable}': {e}") from e
     _raise_on_failure(result.returncode, printable, result.stderr.strip())
@@ -84,7 +84,7 @@ def has_staged_changes(cwd: Path) -> bool:
     cmd = ["git", "diff", "--cached", "--quiet"]
     printable = " ".join(cmd)
     try:
-        result = subprocess.run(_resolve(cmd), cwd=cwd)
+        result = subprocess.run(resolve_command(cmd), cwd=cwd)
     except OSError as e:
         raise ReleaseCreateError(f"Failed to start command '{printable}': {e}") from e
     if result.returncode == 1:
@@ -99,7 +99,7 @@ def find_existing_tag(label: str, cwd: Path) -> str | None:
     local_printable = " ".join(local_cmd)
     try:
         local_result = subprocess.run(
-            _resolve(local_cmd), cwd=cwd, capture_output=True, text=True
+            resolve_command(local_cmd), cwd=cwd, capture_output=True, text=True
         )
     except OSError as e:
         raise ReleaseCreateError(
@@ -113,7 +113,7 @@ def find_existing_tag(label: str, cwd: Path) -> str | None:
     remote_cmd = ["git", "ls-remote", "--exit-code", "--tags", "origin", f"refs/tags/{label}"]
     try:
         remote_result = subprocess.run(
-            _resolve(remote_cmd), cwd=cwd, capture_output=True, text=True
+            resolve_command(remote_cmd), cwd=cwd, capture_output=True, text=True
         )
     except OSError as e:
         logger.warning("Could not check origin tags for %s: %s", label, e)

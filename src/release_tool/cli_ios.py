@@ -5,14 +5,10 @@ import logging
 import os
 from pathlib import Path
 
-from .cli_support import guarded, setup_logging
+from .cli_support import INHERITED_APPROVALS, guarded, setup_logging
 from .exceptions import IosReleaseError
 from .ios_config import IosBuild, IosConfig, TestFlightMode
 from .ios_release import IosRelease, IosRunOptions
-
-# Flags that mean "approve for me" in other commands; iOS refuses them by name
-# so a copied launcher line fails loudly instead of being ignored.
-INHERITED_APPROVALS = ("--yes", "-y", "--internal")
 
 
 def parse_ios_args(args: list[str]) -> argparse.Namespace:

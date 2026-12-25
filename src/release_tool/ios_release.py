@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .bat_runner import run_command
+from .cli_support import unattended_variables
 from .exceptions import IosReleaseError, ReleaseCreateError
 from .ios_config import IosBuild, IosConfig, TestFlightMode
 
@@ -42,8 +43,6 @@ INHERITED_BUILD_INPUTS = (
     "EXTRA_FRONT_END_OPTIONS",
     "EXTRA_GEN_SNAPSHOT_OPTIONS",
 )
-# Unattended contexts: an upload needs a person at an interactive terminal.
-UNATTENDED = ("CI", "TICKETS_WATCHER_COMMAND_RUN")
 
 Runner = Callable[[list[str], Path, bool], None]
 
@@ -125,7 +124,7 @@ class IosRelease:
                 "unset inherited build inputs before an iOS build: " + ", ".join(inherited)
             )
         if self.delivery is TestFlightMode.UPLOAD:
-            unattended = [k for k in UNATTENDED if env.get(k, "").strip() not in ("", "0", "false")]
+            unattended = unattended_variables(env)
             if unattended:
                 raise IosReleaseError(
                     "delivery = upload is refused in unattended runs ("

@@ -5,17 +5,14 @@ would publish, auto-confirm or touch Git is not a key here: unknown keys are ref
 so a value copied from release_create.ini can never switch such behaviour on.
 """
 
-import configparser
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import TypeVar
 
-from .config import load_parser
 from .exceptions import ConfigurationError
+from .strict_ini import enum_value, load_strict_section
 
 IOS_SECTION = "IOS"
-E = TypeVar("E", bound=Enum)
 
 
 class IosBuild(Enum):
@@ -78,17 +75,7 @@ class IosConfig:
     @classmethod
     def from_ini_file(cls, path: Path, project_root: Path) -> "IosConfig":
         """Load and validate the [IOS] section of an app's INI file."""
-        parser = load_parser(path)
-        if not parser.has_section(IOS_SECTION):
-            raise ConfigurationError(f"Missing [{IOS_SECTION}] section in {path}")
-        if parser.sections() != [IOS_SECTION]:
-            raise ConfigurationError(
-                f"{path} must hold only [{IOS_SECTION}]; it is not a release_create.ini"
-            )
-        section = parser[IOS_SECTION]
-        unknown = sorted(set(section) - ALLOWED_KEYS)
-        if unknown:
-            raise ConfigurationError(f"Unknown [{IOS_SECTION}] keys: {', '.join(unknown)}")
+        section = load_strict_section(path, IOS_SECTION, ALLOWED_KEYS)
         root = project_root.resolve()
 
         def file(key: str, default: str | None = None, required: bool = True) -> Path | None:
@@ -104,7 +91,7 @@ class IosConfig:
 
         checks_raw = section.get("checks")
         check_names = DEFAULT_CHECKS if checks_raw is None else tuple(_split(checks_raw))
-        build = _enum(IosBuild, section, "build", IosBuild.ARCHIVE)
+        build = enum_value(IosBuild, section, "build", IosBuild.ARCHIVE)
         devices = tuple(_split(section.get("smoke_devices", "")))
         if build is IosBuild.SIMULATOR and not devices:
             raise ConfigurationError("build = simulator needs smoke_devices")
@@ -123,7 +110,7 @@ class IosConfig:
             checks=tuple(_checked(root, name) for name in check_names),
             build=build,
             smoke_devices=devices,
-            testflight=_enum(TestFlightMode, section, "testflight", TestFlightMode.DRY_RUN),
+            testflight=enum_value(TestFlightMode, section, "testflight", TestFlightMode.DRY_RUN),
             build_script=build_script,
             smoke_script=smoke_script,
             # Fixed: build_ios.sh accepts destinations only under this directory.
@@ -179,16 +166,3 @@ def _checked(root: Path, name: str) -> Path:
     if not resolved.is_file():
         raise ConfigurationError(f"[{IOS_SECTION}] check script not found: {resolved}")
     return _script(resolved, "checks")
-
-
-def _enum(kind: type[E], section: configparser.SectionProxy, key: str, default: E) -> E:
-    raw = section.get(key, "").strip()
-    if not raw:
-        return default
-    try:
-        return kind(raw)
-    except ValueError:
-        allowed = " | ".join(str(member.value) for member in kind)
-        raise ConfigurationError(
-            f"[{IOS_SECTION}] '{key}' must be {allowed}, got {raw!r}"
-        ) from None

@@ -9,6 +9,7 @@ from .cli_android import run_android, run_bump_build
 from .cli_ftp_check import run_check_ftp
 from .cli_ios import run_ios
 from .cli_mac import run_mac_package, run_mac_sign
+from .cli_npm import run_npm
 from .cli_sign import run_sign
 from .cli_support import guarded, setup_logging
 from .cli_sync import run_sync
@@ -224,6 +225,8 @@ def main(args: list[str] | None = None) -> int:
         return run_android(argv[1:])
     if argv and argv[0] == "ios":
         return run_ios(argv[1:])
+    if argv and argv[0] == "npm":
+        return run_npm(argv[1:])
     if argv and argv[0] == "mac-package":
         return run_mac_package(argv[1:])
     if argv and argv[0] == "mac-sign":
